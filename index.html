@@ -315,6 +315,120 @@
     .quick-btn.missed:hover .quick-btn-label { color: var(--missed-color); }
     .quick-btn:active { transform: scale(0.97); }
 
+    /* Up Next (suggested session) */
+    .next-card {
+      margin: 0 16px 14px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px; padding: 16px;
+    }
+    .next-head {
+      display: flex; align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .next-date {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 11px; font-weight: 700;
+      letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--muted-light);
+    }
+    .next-options {
+      display: grid; grid-template-columns: 1.55fr 1fr;
+      gap: 8px;
+    }
+    .next-opt {
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px;
+      text-align: left; cursor: pointer;
+      color: var(--text);
+      font-family: 'DM Mono', monospace;
+      display: flex; flex-direction: column;
+      min-height: 128px;
+      transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    }
+    .next-opt:active { transform: scale(0.98); }
+    .next-opt-top {
+      display: flex; align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px; min-height: 20px;
+    }
+    .next-opt-icon { font-size: 20px; line-height: 1; }
+    .next-badge {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 9px; font-weight: 800;
+      letter-spacing: 0.12em; text-transform: uppercase;
+      padding: 3px 6px; border-radius: 4px;
+      background: var(--accent-dim);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+    .next-badge.rest {
+      background: var(--rest-dim);
+      border-color: rgba(68,136,255,0.3);
+      color: var(--rest-color);
+    }
+    .next-opt-title {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 22px; font-weight: 900;
+      text-transform: uppercase; line-height: 1;
+    }
+    .next-opt-sub {
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 11px; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--muted-light); margin-top: 3px;
+    }
+    .next-opt-meta {
+      font-size: 10px; color: var(--muted);
+      margin-top: auto; padding-top: 10px;
+      line-height: 1.5;
+    }
+    .next-opt-preview {
+      font-size: 10px; color: var(--muted-light);
+      line-height: 1.5;
+      overflow: hidden; text-overflow: ellipsis;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    }
+    .next-opt.workout.picked { border-color: var(--accent); background: var(--accent-dim); }
+    .next-opt.workout.picked .next-opt-title { color: var(--accent); }
+    .next-opt.rest.picked { border-color: var(--rest-color); background: var(--rest-dim); }
+    .next-opt.rest.picked .next-opt-title { color: var(--rest-color); }
+    .next-opt.dimmed { opacity: 0.45; }
+    .next-foot {
+      display: flex; align-items: center;
+      justify-content: space-between; gap: 10px;
+      margin-top: 10px;
+    }
+    .next-hint { font-size: 10px; color: var(--muted); line-height: 1.5; }
+    .next-more {
+      background: none; border: none; cursor: pointer;
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 11px; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--muted-light); padding: 4px 0;
+      white-space: nowrap; flex-shrink: 0;
+    }
+    .next-alts {
+      display: none; flex-wrap: wrap; gap: 6px;
+      margin-top: 10px; padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+    .next-alts.open { display: flex; }
+    .next-alt {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px; padding: 7px 10px;
+      font-family: 'Barlow Condensed', sans-serif;
+      font-size: 11px; font-weight: 700;
+      letter-spacing: 0.06em; text-transform: uppercase;
+      color: var(--muted-light); cursor: pointer;
+    }
+    .next-alt:active { border-color: var(--accent); color: var(--accent); }
+
     /* ================================================================
        LOG SHEET (overlay)
     ================================================================ */
@@ -681,6 +795,9 @@
       <div class="today-steps-hint" id="today-steps-hint"></div>
     </div>
 
+    <!-- Up Next: suggested split + rest -->
+    <div class="next-card" id="next-card" style="display:none;"></div>
+
     <!-- Week Strip -->
     <div class="week-section">
       <div class="section-head">
@@ -1003,6 +1120,7 @@ async function init() {
   renderTodayCard();
   renderWeekStrip();
   renderStats();
+  renderNextCard();
 }
 
 function renderHomeDate() {
@@ -1149,6 +1267,289 @@ function renderStats() {
 }
 
 // ════════════════════════════════════════
+// UP NEXT — suggested split + rest, auto-fill from last session
+// ════════════════════════════════════════
+// Category = split label (Push / Pull / Legs + Core); cycle follows SPLITS order.
+const SPLIT_CYCLE = [...new Set(Object.values(SPLITS).map(s => s.label))];
+const PLAN_KEY = 'forge_plan_v1';
+let nextAltsOpen = false;
+
+const addDays = (dateStr, n) => {
+  const d = new Date(dateStr + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().split('T')[0];
+};
+const fmtShortDate = dateStr =>
+  new Date(dateStr + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+const fmtDayMonth = dateStr =>
+  new Date(dateStr + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const splitName = key => SPLITS[key] ? `${SPLITS[key].label} · ${SPLITS[key].sub}` : '';
+const muscleRank = (m, order) => {
+  const i = order.indexOf(m);
+  return i === -1 ? order.length + MUSCLES.indexOf(m) : i;
+};
+
+// ── Plans (stored on this device) ──
+function getPlans() {
+  try { return JSON.parse(localStorage.getItem(PLAN_KEY) || '{}') || {}; } catch { return {}; }
+}
+function getPlan(dateStr) { return getPlans()[dateStr] || null; }
+function setPlan(dateStr, choice) {
+  try {
+    const plans = getPlans();
+    Object.keys(plans).forEach(k => { if (k < todayStr) delete plans[k]; });
+    if (choice) plans[dateStr] = choice; else delete plans[dateStr];
+    localStorage.setItem(PLAN_KEY, JSON.stringify(plans));
+  } catch {}
+}
+
+// Next session = today if nothing logged yet, otherwise tomorrow
+function getNextTargetDate() {
+  return state.todayLog ? addDays(todayStr, 1) : todayStr;
+}
+
+function splitWorkoutsBefore(dateStr) {
+  return state.recentLogs
+    .filter(l => l.type === 'workout' && SPLITS[l.split_variant] && l.date < dateStr)
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+// Push → Pull → Legs → Push… Within a category: if you've been alternating
+// variants (Thickness/Width) it alternates; if you stick to one, it keeps it.
+function suggestNextSplit(dateStr) {
+  const keys = Object.keys(SPLITS);
+  const history = splitWorkoutsBefore(dateStr);
+  if (!history.length) return keys[0];
+
+  const lastCat = SPLITS[history[0].split_variant].label;
+  const nextCat = SPLIT_CYCLE[(SPLIT_CYCLE.indexOf(lastCat) + 1) % SPLIT_CYCLE.length];
+  const variants = keys.filter(k => SPLITS[k].label === nextCat);
+  if (variants.length === 1) return variants[0];
+
+  const catHistory = history.filter(l => SPLITS[l.split_variant].label === nextCat);
+  if (!catHistory.length) return variants[0];
+  const last = catHistory[0].split_variant;
+  const other = variants.find(v => v !== last) || last;
+  if (catHistory.length === 1) return other;
+  return catHistory[1].split_variant !== last ? other : last;
+}
+
+function workoutStreakBefore(dateStr) {
+  let n = 0, d = addDays(dateStr, -1);
+  while (n < 60) {
+    const log = state.recentLogs.find(l => l.date === d);
+    if (!log || log.type !== 'workout') break;
+    n++; d = addDays(d, -1);
+  }
+  return n;
+}
+
+function sessionPreview(log) {
+  if (!log) return '';
+  const order = SPLITS[log.split_variant]?.muscles || [];
+  const names = [...(log.log_muscles || [])]
+    .sort((a, b) => muscleRank(a.muscle, order) - muscleRank(b.muscle, order))
+    .flatMap(lm => [...(lm.exercises || [])]
+      .sort((a, b) => a.order_index - b.order_index)
+      .map(e => e.name))
+    .filter(Boolean);
+  if (!names.length) return '';
+  const shown = names.slice(0, 3).join(' · ');
+  return names.length > 3 ? `${shown} +${names.length - 3}` : shown;
+}
+
+function renderNextCard() {
+  const card = document.getElementById('next-card');
+  if (!card) return;
+
+  const target = getNextTargetDate();
+  const isToday = target === todayStr;
+  const plan = getPlan(target);
+  const suggested = suggestNextSplit(target);
+  const featured = (plan && plan !== 'rest' && SPLITS[plan]) ? plan : suggested;
+  const split = SPLITS[featured];
+
+  const last = splitWorkoutsBefore(target).find(l => l.split_variant === featured) || null;
+  const preview = sessionPreview(last);
+  const streak = workoutStreakBefore(target);
+  const restDue = streak >= 3;
+  const lastRest = state.recentLogs
+    .filter(l => l.type === 'rest' && l.date < target)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+
+  const workoutPicked = plan === featured;
+  const restPicked = plan === 'rest';
+  const workoutBadge = workoutPicked ? '✓ Planned' : (featured === suggested ? 'Suggested' : '');
+  const restBadge = restPicked ? '✓ Planned' : (restDue ? 'Due' : '');
+
+  let hint;
+  if (isToday) hint = restPicked ? 'Rest planned — tap to log it' : 'Tap a split — auto-fills from last time';
+  else if (plan) hint = plan === 'rest' ? 'Rest locked in for tomorrow' : 'Locked in — opens pre-filled tomorrow';
+  else hint = 'Tap to lock in tomorrow’s plan';
+
+  const alts = Object.keys(SPLITS).filter(k => k !== featured);
+
+  card.style.display = 'block';
+  card.innerHTML = `
+    <div class="next-head">
+      <span class="today-tag" style="margin:0;">Up Next · ${isToday ? 'Today' : 'Tomorrow'}</span>
+      <span class="next-date">${fmtShortDate(target)}</span>
+    </div>
+    <div class="next-options">
+      <button class="next-opt workout${workoutPicked ? ' picked' : ''}${restPicked ? ' dimmed' : ''}" onclick="chooseNext('${featured}')">
+        <div class="next-opt-top">
+          <span class="next-opt-icon">${split.icon}</span>
+          ${workoutBadge ? `<span class="next-badge">${workoutBadge}</span>` : ''}
+        </div>
+        <div class="next-opt-title">${split.label}</div>
+        <div class="next-opt-sub">${split.sub}</div>
+        <div class="next-opt-meta">${last ? `Last · ${fmtDayMonth(last.date)}` : 'Not done in 30 days'}</div>
+        ${preview ? `<div class="next-opt-preview">${escHtml(preview)}</div>` : ''}
+      </button>
+      <button class="next-opt rest${restPicked ? ' picked' : ''}${workoutPicked ? ' dimmed' : ''}" onclick="chooseNext('rest')">
+        <div class="next-opt-top">
+          <span class="next-opt-icon">😴</span>
+          ${restBadge ? `<span class="next-badge rest">${restBadge}</span>` : ''}
+        </div>
+        <div class="next-opt-title">Rest</div>
+        <div class="next-opt-sub">Recovery</div>
+        <div class="next-opt-meta">${restDue
+          ? `${streak} in a row`
+          : (lastRest ? `Last · ${fmtDayMonth(lastRest.date)}` : 'Recover &amp; reset')}</div>
+      </button>
+    </div>
+    <div class="next-foot">
+      <span class="next-hint">${hint}</span>
+      <button class="next-more" onclick="toggleNextAlts()">${nextAltsOpen ? 'Hide ▴' : 'Other splits ▾'}</button>
+    </div>
+    <div class="next-alts${nextAltsOpen ? ' open' : ''}">
+      ${alts.map(k => `<button class="next-alt" onclick="chooseNext('${k}')">${SPLITS[k].icon} ${splitName(k)}</button>`).join('')}
+    </div>`;
+}
+
+function toggleNextAlts() {
+  nextAltsOpen = !nextAltsOpen;
+  renderNextCard();
+}
+
+async function chooseNext(choice) {
+  const target = getNextTargetDate();
+  nextAltsOpen = false;
+
+  if (target === todayStr) {
+    setPlan(target, choice);
+    renderNextCard();
+    if (choice === 'rest') await quickLog('rest');
+    else await startSplitSession(choice);
+    return;
+  }
+
+  // Planning tomorrow — tap the same option again to clear it
+  const next = getPlan(target) === choice ? null : choice;
+  setPlan(target, next);
+  renderNextCard();
+  if (next) showToast(next === 'rest' ? 'Tomorrow: Rest 😴' : `Tomorrow: ${splitName(next)}`, 'ok');
+  else showToast('Plan cleared', 'ok');
+}
+
+function paintSplitGrid(key) {
+  document.querySelectorAll('.split-pick-btn').forEach(btn => {
+    const sel = btn.dataset.split === key;
+    btn.style.borderColor = sel ? 'var(--accent)' : 'var(--border)';
+    btn.style.background = sel ? 'var(--accent-dim)' : 'var(--card)';
+    const sub = btn.querySelector('.split-sub-lbl');
+    if (sub) sub.style.color = sel ? 'var(--accent)' : 'var(--muted)';
+  });
+}
+
+function paintMuscleGrid() {
+  MUSCLES.forEach(m => {
+    const on = state.selectedMuscles.includes(m);
+    const b = document.querySelector(`[data-muscle="${m}"]`);
+    const c = document.querySelector(`[data-check="${m}"]`);
+    if (b) b.className = on ? 'muscle-pick-btn selected' : 'muscle-pick-btn';
+    if (c) c.textContent = on ? '✓' : '';
+  });
+  updateMuscleCount();
+}
+
+// Exercise list from a past session: same exercises, same number of sets,
+// last weights filled in, last reps shown as the target (placeholder).
+function exercisesFromSession(exs) {
+  const sorted = [...(exs || [])]
+    .filter(e => e.name)
+    .sort((a, b) => a.order_index - b.order_index);
+  if (!sorted.length) return [{ name: '', sets: [{ weight: '', reps: '' }] }];
+  return sorted.map(ex => {
+    const sets = [...(ex.sets || [])].sort((a, b) => a.set_number - b.set_number);
+    return {
+      name: ex.name,
+      sets: sets.length
+        ? sets.map(s => ({ weight: +s.weight_kg > 0 ? +s.weight_kg : '', reps: '', lastReps: s.reps || '' }))
+        : [{ weight: '', reps: '' }],
+    };
+  });
+}
+
+// Open today's log sheet with this split, pre-filled from its last session
+async function startSplitSession(splitKey) {
+  const split = SPLITS[splitKey];
+  openLog();
+  selectType('workout');
+  state.selectedSplit = splitKey;
+  state.selectedMuscles = [];
+  state.exercises = {};
+  paintSplitGrid(splitKey);
+  paintMuscleGrid();
+  document.getElementById('muscle-pick-block').style.display = 'block';
+  document.getElementById('exercises-block').style.display = 'block';
+  document.getElementById('exercise-builder').innerHTML =
+    `<div style="padding:18px 0;font-size:11px;color:var(--muted);text-align:center;">Loading your last ${splitName(splitKey)}…</div>`;
+
+  const dateStr = state.editingDate || todayStr;
+  let last = null;
+  try {
+    const { data, error } = await sb
+      .from('logs')
+      .select('date, split_variant, log_muscles(muscle, exercises(name, order_index, sets(set_number, weight_kg, reps)))')
+      .eq('type', 'workout')
+      .eq('split_variant', splitKey)
+      .lt('date', dateStr)
+      .order('date', { ascending: false })
+      .limit(1);
+    if (error) throw error;
+    last = data?.[0] || null;
+  } catch (e) {
+    console.error('auto-fill error:', e);
+  }
+
+  // Sheet closed or split changed while loading — leave it alone
+  if (state.selectedSplit !== splitKey || !document.getElementById('log-overlay').classList.contains('open')) return;
+
+  const lastMuscles = (last?.log_muscles || []).filter(lm => MUSCLES.includes(lm.muscle));
+  if (lastMuscles.length) {
+    lastMuscles
+      .sort((a, b) => muscleRank(a.muscle, split.muscles) - muscleRank(b.muscle, split.muscles))
+      .forEach(lm => {
+        if (state.selectedMuscles.includes(lm.muscle)) return;
+        state.selectedMuscles.push(lm.muscle);
+        state.exercises[lm.muscle] = exercisesFromSession(lm.exercises);
+      });
+  } else {
+    split.muscles.forEach(m => {
+      state.selectedMuscles.push(m);
+      state.exercises[m] = [{ name: '', sets: [{ weight: '', reps: '' }] }];
+    });
+  }
+
+  paintMuscleGrid();
+  renderExercises();
+  showToast(last
+    ? `Auto-filled from ${fmtShortDate(last.date)} 💪`
+    : `No past ${splitName(splitKey)} — starting fresh`, last ? 'ok' : 'err');
+}
+
+// ════════════════════════════════════════
 // DATE NAVIGATION
 // ════════════════════════════════════════
 async function openLogForDate(dateStr) {
@@ -1179,10 +1580,13 @@ async function openLogForDate(dateStr) {
   state.logType = null;
   state.selectedMuscles = [];
   state.exercises = {};
+  state.selectedSplit = null;
+  paintSplitGrid(null);
   document.getElementById('steps-input').value = '';
   ['workout','rest','missed'].forEach(t =>
     document.getElementById(`type-${t}`).className = 'type-btn');
   document.getElementById('muscle-block').style.display = 'none';
+  document.getElementById('muscle-pick-block').style.display = 'none';
   document.getElementById('exercises-block').style.display = 'none';
   MUSCLES.forEach(m => {
     const btn = document.querySelector(`[data-muscle="${m}"]`);
@@ -1284,6 +1688,7 @@ async function doQuickLog(type) {
     renderTodayCard();
     renderWeekStrip();
     renderStats();
+    renderNextCard();
     showToast(type === 'rest' ? 'Rest day logged 😴' : 'Missed day logged', type === 'rest' ? 'ok' : 'err');
   } catch (e) {
     showToast('Error saving. Try again.', 'err');
@@ -1559,7 +1964,7 @@ function renderExItem(muscle, ei, ex) {
             value="${s.weight !== '' ? +(+s.weight * 2.20462).toFixed(1) : ''}"
             style="color:var(--muted-light);"
             oninput="syncLbs('${muscle}', ${ei}, ${si}, this.value)" />
-          <input class="si" type="number" placeholder="0" min="0"
+          <input class="si" type="number" placeholder="${s.lastReps ? s.lastReps : '0'}" min="0"
             value="${s.reps !== '' ? s.reps : ''}"
             oninput="updSet('${muscle}', ${ei}, ${si}, 'reps', this.value)" />
           ${si > 0
@@ -1664,6 +2069,7 @@ async function saveLog() {
     renderTodayCard();
     renderWeekStrip();
     renderStats();
+    renderNextCard();
   } catch (err) {
     console.error('FORGE save error:', err);
     // Show the actual error message on the button for 6 seconds
@@ -1838,6 +2244,7 @@ function deleteFromDetail(idx) {
         renderTodayCard();
         renderWeekStrip();
         renderStats();
+        renderNextCard();
         renderHistory();
         showToast('Log deleted', 'err');
       } catch (e) {
