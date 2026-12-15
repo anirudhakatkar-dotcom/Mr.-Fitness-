@@ -1060,14 +1060,14 @@
 const SUPABASE_URL = 'https://zgwwwhpoxbvhnbkwgfmj.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpnd3d3aHBveGJ2aG5ia3dnZm1qIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc4ODExNTEsImV4cCI6MjA5MzQ1NzE1MX0._4WvABGlL5GiMNTOPN4JSgg5nS1ed5mQrquhqkIW4kQ';
 
-const MUSCLES = ['Chest', 'Back', 'Bicep', 'Triceps', 'Legs', 'Core', 'Shoulders'];
+const MUSCLES = ['Chest', 'Back', 'Bicep', 'Triceps', 'Legs', 'Core', 'Shoulders', 'Forearms'];
 
 const SPLITS = {
   'push-chest':    { label: 'Push', sub: 'Chest Focused',    icon: '💪', muscles: ['Chest', 'Triceps', 'Shoulders'] },
   'push-shoulder': { label: 'Push', sub: 'Shoulder Focused', icon: '🏋️', muscles: ['Shoulders', 'Triceps', 'Chest'] },
   'pull-thick':    { label: 'Pull', sub: 'Thickness',        icon: '🔄', muscles: ['Back', 'Bicep'] },
   'pull-wide':     { label: 'Pull', sub: 'Width',            icon: '↔️', muscles: ['Back', 'Bicep'] },
-  'legs-core':     { label: 'Legs + Core', sub: 'All Focused', icon: '🦵', muscles: ['Legs', 'Core'] },
+  'legs-core':     { label: 'Legs + Core', sub: '+ Forearms', icon: '🦵', muscles: ['Legs', 'Core', 'Forearms'] },
 };
 
 const SPLIT_EXERCISE_SUGGESTIONS = {
@@ -1083,6 +1083,7 @@ const EXERCISE_SUGGESTIONS = {
   Legs:     ['Squat', 'Leg Press', 'Romanian Deadlift', 'Lunges', 'Leg Extension', 'Leg Curl', 'Calf Raise'],
   Core:     ['Cable Crunch', 'Plank', 'Hanging Leg Raise', 'Russian Twist', 'Ab Wheel', 'Crunches'],
   Shoulders:['Overhead Press', 'Lateral Raise', 'Front Raise', 'Rear Delt Fly', 'Arnold Press', 'Face Pulls'],
+  Forearms: ['Wrist Curl', 'Reverse Wrist Curl', 'Reverse Curl', 'Farmers Walk', 'Dead Hang', 'Wrist Roller', 'Plate Pinch'],
 };
 
 // ── SUPABASE ──
@@ -1535,12 +1536,14 @@ async function startSplitSession(splitKey) {
         state.selectedMuscles.push(lm.muscle);
         state.exercises[lm.muscle] = exercisesFromSession(lm.exercises);
       });
-  } else {
-    split.muscles.forEach(m => {
-      state.selectedMuscles.push(m);
-      state.exercises[m] = [{ name: '', sets: [{ weight: '', reps: '' }] }];
-    });
   }
+  // Split muscles missing from that session (e.g. newly added Forearms) come in empty
+  split.muscles.forEach(m => {
+    if (state.selectedMuscles.includes(m)) return;
+    state.selectedMuscles.push(m);
+    state.exercises[m] = [{ name: '', sets: [{ weight: '', reps: '' }] }];
+  });
+  state.selectedMuscles.sort((a, b) => muscleRank(a, split.muscles) - muscleRank(b, split.muscles));
 
   paintMuscleGrid();
   renderExercises();
